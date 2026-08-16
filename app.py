@@ -22,23 +22,67 @@ st.set_page_config(
 )
 
 
-# Load the JSON file and extract values
-file_name = 'config.json'
-with open(file_name, 'r') as file:
-    config = json.load(file)
-    OPENAI_API_KEY = config.get("OPENAI_API_KEY") # Loading the API Key
-    OPENAI_API_BASE = config.get("OPENAI_API_BASE") # Loading the API Base Url
+# ── API Key & Configuration Setup ──────────────────────────────────────────────
+api_key = None
+base_url = None
+
+# 1. Try Streamlit Secrets (Recommended for Streamlit Cloud)
+try:
+    if "OPENAI_API_KEY" in st.secrets:
+        api_key = st.secrets["OPENAI_API_KEY"]
+    if "OPENAI_BASE_URL" in st.secrets:
+        base_url = st.secrets["OPENAI_BASE_URL"]
+    elif "OPENAI_API_BASE" in st.secrets:
+        base_url = st.secrets["OPENAI_API_BASE"]
+except Exception:
+    pass
 
 
-# Storing API credentials in environment variables
-os.environ['OPENAI_API_KEY'] = OPENAI_API_KEY
-os.environ["OPENAI_BASE_URL"] = OPENAI_API_BASE
+# 2. Fallback to config.json if exists
+if not api_key and os.path.exists("config.json"):
+    try:
+        with open("config.json", "r") as file:
+            config = json.load(file)
+            api_key = config.get("OPENAI_API_KEY")
+            base_url = config.get("OPENAI_API_BASE")
+    except Exception:
+        pass
+
+# 3. Fallback to Environment Variables
+if not api_key:
+    api_key = os.getenv("OPENAI_API_KEY")
+if not base_url:
+    base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE")
+
+# Clean up placeholder values
+if api_key in ["your-api-key", "", None]:
+    api_key = os.getenv("OPENAI_API_KEY")
+
+if base_url and (base_url in ["your-api-base", "", None] or not str(base_url).startswith("http")):
+    base_url = None
+
+if api_key:
+    os.environ["OPENAI_API_KEY"] = api_key
+
+if base_url:
+    os.environ["OPENAI_BASE_URL"] = base_url
+elif "OPENAI_BASE_URL" in os.environ:
+    del os.environ["OPENAI_BASE_URL"]
+
 
 # ── LLMs ─────────────────────────────────────────────────────────────────────
 @st.cache_resource
 def load_llms():
-    llm          = ChatOpenAI(model_name="gpt-4o")
-    evaluate_llm = ChatOpenAI(model_name="gpt-4o")
+    llm_kwargs = {}
+    if api_key:
+        llm_kwargs["api_key"] = api_key.strip("'\" \n\t")
+        llm_kwargs["openai_api_key"] = api_key.strip("'\" \n\t")
+    if base_url:
+        llm_kwargs["base_url"] = base_url.strip("'\" \n\t")
+        llm_kwargs["openai_api_base"] = base_url.strip("'\" \n\t")
+
+    llm          = ChatOpenAI(model_name="gpt-4o", **llm_kwargs)
+    evaluate_llm = ChatOpenAI(model_name="gpt-4o", **llm_kwargs)
     return llm, evaluate_llm
 
 llm, evaluate_llm = load_llms()
